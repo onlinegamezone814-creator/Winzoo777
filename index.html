@@ -290,6 +290,7 @@ nav .nm{color:#0084ff}
 
 <nav><div class="in" id="nav"></div></nav>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
 /* ======================= EDIT YOUR SITE HERE ======================= */
 const SITE = {
@@ -322,7 +323,7 @@ const PAY = [
   {"name": "Card", "link": "", "detail": ""}
 ];
 
-const GAMES = ["Orion Stars", "Milky Way", "Game Vault", "Juwa", "Sollo777", "Juwa 2.0", "Ultra Panda", "Vblink", "Panda Master", "Fire Kirin", "Big Winner", "Blue Dragon", "Vegas Sweeps", "Cash Frenzy", "High Stake", "VegasX", "Moolah", "River Sweeps", "Casino Royale", "Game Room", "Joker", "Vegas Roll", "Winstar", "Yolo 777", "Para Casino", "Mega Spin", "Loot Casino", "Cash Machine", "Casino Ignite", "E-Games"];
+let GAMES = ["Orion Stars", "Milky Way", "Game Vault", "Juwa", "Sollo777", "Juwa 2.0", "Ultra Panda", "Vblink", "Panda Master", "Fire Kirin", "Big Winner", "Blue Dragon", "Vegas Sweeps", "Cash Frenzy", "High Stake", "VegasX", "Moolah", "River Sweeps", "Casino Royale", "Game Room", "Joker", "Vegas Roll", "Winstar", "Yolo 777", "Para Casino", "Mega Spin", "Loot Casino", "Cash Machine", "Casino Ignite", "E-Games"];
 /* =================================================================== */
 
 const PHOTOS={
@@ -516,6 +517,37 @@ function render() {
   });
 }
 q.addEventListener("input", render); $("clr").onclick = () => { q.value = ""; render(); q.focus(); }; render();
+
+// Load the live game list managed from the WINZOO777 admin panel.
+(async function loadAdminGames() {
+  try {
+    const client = window.supabase.createClient(
+      "https://hlyynmioqeevucqxakly.supabase.co",
+      "sb_publishable_ibCx9UFtXNq0iFnjB-G8cg_ZbS7lP1w"
+    );
+    const { data, error } = await client.from("wz_games")
+      .select("name, active").eq("active", true).order("sort").order("id");
+    if (error) throw error;
+    if (!Array.isArray(data)) return;
+    GAMES = data.map(row => row.name).filter(Boolean);
+    pt.innerHTML = "";
+    [...GAMES, ...GAMES].forEach((g, i) => {
+      const b = document.createElement("button");
+      if (i >= GAMES.length) b.tabIndex = -1;
+      b.setAttribute("aria-label", g); b.appendChild(icon(g));
+      const label = document.createElement("span"); label.textContent = g; b.appendChild(label);
+      b.onclick = () => openModal(g); pt.appendChild(b);
+    });
+    $("count1").textContent = GAMES.length + " available";
+    $("ftext").textContent = "Choose from " + GAMES.length + " games. Message us on " + nice + " and our team will help you get started.";
+    [...$("tkin").children].forEach((el, i) => {
+      el.textContent = ["Welcome to " + SITE.name, GAMES.length + " games to choose from", "Contact us on " + nice][i % 3];
+    });
+    render();
+  } catch (err) {
+    console.error("Could not load games from Supabase:", err);
+  }
+})();
 
 /* ---- payment methods ---- */
 if (PAY.length) { renderPayments(); $("pnote").textContent = "Please message us first to confirm which option works best for you before you send any payment."; }
