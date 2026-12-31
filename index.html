@@ -416,14 +416,29 @@ function initTawk() {
   if (!TAWK) return;
   const [pid, wid] = TAWK.split("/");
   window.Tawk_API = window.Tawk_API || {};
-  Tawk_API.onLoad = () => Tawk_API.hideWidget();           // the chat only opens when someone taps "Live chat"
-  Tawk_API.onChatMinimized = () => Tawk_API.hideWidget();
-  const s = document.createElement("script"); s.async = true; s.charset = "UTF-8"; s.setAttribute("crossorigin", "*");
-  s.src = "https://embed.tawk.to/" + pid + "/" + (wid || "default"); document.head.appendChild(s);
+  // If the visitor taps before the widget finishes loading, open it as soon as it is ready.
+  Tawk_API.onLoad = () => {
+    if (window.__tawkOpenRequested && typeof Tawk_API.maximize === "function") {
+      if (Tawk_API.showWidget) Tawk_API.showWidget();
+      Tawk_API.maximize();
+      window.__tawkOpenRequested = false;
+    }
+  };
+  const s = document.createElement("script");
+  s.async = true; s.charset = "UTF-8"; s.setAttribute("crossorigin", "*");
+  s.src = "https://embed.tawk.to/" + pid + "/" + (wid || "default");
+  s.onerror = () => toast("Live chat could not load. Please check the Tawk.to widget settings.");
+  document.head.appendChild(s);
 }
 function openChat() {
-  if (window.Tawk_API && typeof Tawk_API.maximize === "function") { if (Tawk_API.showWidget) Tawk_API.showWidget(); Tawk_API.maximize(); }
-  else toast("The chat is still loading. Please try again in a moment.");
+  window.__tawkOpenRequested = true;
+  if (window.Tawk_API && typeof Tawk_API.maximize === "function") {
+    if (Tawk_API.showWidget) Tawk_API.showWidget();
+    Tawk_API.maximize();
+    window.__tawkOpenRequested = false;
+  } else {
+    toast("Live chat is loading. Please tap again in a moment.");
+  }
 }
 const icoSvg = id => '<svg aria-hidden="true"><use href="#i-' + id + '"/></svg>';
 
