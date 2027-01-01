@@ -290,7 +290,6 @@ nav .nm{color:#0084ff}
 
 <nav><div class="in" id="nav"></div></nav>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
 /* ======================= EDIT YOUR SITE HERE ======================= */
 const SITE = {
@@ -300,6 +299,8 @@ const SITE = {
   messenger: "",   // Empty = no Messenger button
   instagram: "",         // Empty = no Instagram button
   email: "cg984933@gmail.com",
+  supabaseUrl: "",     // admin panel database: paste your Supabase Project URL
+  supabaseKey: "",     // and the public publishable / anon key
   tawk: "6b362c872a92354399db9725/default"             // live chat code from tawk.to, like "65f0abc123def/1hq9xyzab". Empty = no live chat button
 };
 
@@ -323,7 +324,7 @@ const PAY = [
   {"name": "Card", "link": "", "detail": ""}
 ];
 
-let GAMES = ["Orion Stars", "Milky Way", "Game Vault", "Juwa", "Sollo777", "Juwa 2.0", "Ultra Panda", "Vblink", "Panda Master", "Fire Kirin", "Big Winner", "Blue Dragon", "Vegas Sweeps", "Cash Frenzy", "High Stake", "VegasX", "Moolah", "River Sweeps", "Casino Royale", "Game Room", "Joker", "Vegas Roll", "Winstar", "Yolo 777", "Para Casino", "Mega Spin", "Loot Casino", "Cash Machine", "Casino Ignite", "E-Games"];
+const GAMES = ["Orion Stars", "Milky Way", "Game Vault", "Juwa", "Sollo777", "Juwa 2.0", "Ultra Panda", "Vblink", "Panda Master", "Fire Kirin", "Big Winner", "Blue Dragon", "Vegas Sweeps", "Cash Frenzy", "High Stake", "VegasX", "Moolah", "River Sweeps", "Casino Royale", "Game Room", "Joker", "Vegas Roll", "Winstar", "Yolo 777", "Para Casino", "Mega Spin", "Loot Casino", "Cash Machine", "Casino Ignite", "E-Games"];
 /* =================================================================== */
 
 const PHOTOS={
@@ -395,6 +396,55 @@ function renderPayments(){
 
 PAYART["card"] = PAYART["debit-card"];
 
+const GAME_ICONS = {};            // game pictures uploaded in the admin panel, by game name
+let EARLY = null, LATE = null;   // slider slides from the admin panel (EARLY = ready at start, LATE = arrives a bit later)
+const T = n => "wz_" + n;
+async function loadRemote() {
+  if (!SITE.supabaseUrl || !SITE.supabaseKey) return;
+  const base = SITE.supabaseUrl.replace(/\/$/, "") + "/rest/v1/";
+  const hd = { apikey: SITE.supabaseKey }; if (SITE.supabaseKey.startsWith("eyJ")) hd.Authorization = "Bearer " + SITE.supabaseKey;
+  const get = (p, ms) => { const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
+    return fetch(base + p, { headers: hd, signal: c.signal }).then(r => r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))).finally(() => clearTimeout(t)); };
+  const safe = (p, ms) => get(p, ms).catch(e => { console.warn("Could not load " + p.split("?")[0], e); return null; });
+  const toSlides = rows => Array.isArray(rows) && rows.length ? rows.map(r => ({ title: r.title || "", text: r.subtitle || "", chip: r.chip || "", image: r.image_url || "" })) : null;
+  // Slider pictures can be large, so they load on their own and never hold up or break the rest of the page.
+  const offersP = safe(T("slides") + "?select=title,subtitle,chip,image_url&active=eq.true&order=sort.asc,id.asc", 40000).then(toSlides);
+  const [s, g, pm] = await Promise.all([
+    safe(T("settings") + "?select=key,value", 10000),
+    safe(T("games") + "?select=name,icon_url&active=eq.true&order=sort.asc,id.asc", 10000),
+    safe(T("payments") + "?select=name,link,detail,icon_url&active=eq.true&order=sort.asc,id.asc", 10000)
+  ]);
+  if (Array.isArray(s)) s.forEach(r => {
+    const v = r.value || "";
+    if (r.key === "name") { if (v) SITE.name = v; }
+    else if (["whatsapp", "facebook", "messenger", "instagram", "email", "tawk"].includes(r.key)) SITE[r.key] = v;
+  });
+  if (Array.isArray(g) && g.length) { GAMES.length = 0; g.forEach(x => { GAMES.push(x.name); if (x.icon_url) GAME_ICONS[x.name] = x.icon_url; }); }
+  if (Array.isArray(pm)) { PAY.length = 0; pm.forEach(x => PAY.push({ name: x.name, link: x.link || "", detail: x.detail || "", icon: x.icon_url || "" })); }
+  const first = await Promise.race([offersP, new Promise(r => setTimeout(() => r("late"), 2500))]);
+  if (first === "late") LATE = offersP; else EARLY = first;
+}
+/* Anonymous visit statistics for the admin panel (no names or phone numbers). */
+function logEvent(event, detail) {
+  try {
+    if (!SITE.supabaseUrl || !SITE.supabaseKey) return;
+    const ua = navigator.userAgent;
+    if (navigator.webdriver || /bot|crawl|spider|preview|headless/i.test(ua)) return;
+    if (localStorage.getItem("wz_admin")) return;                 // your own visits (after you log in to admin) are not counted
+    let vid = localStorage.getItem("vid"); if (!vid) { vid = Math.random().toString(36).slice(2, 10) + Date.now().toString(36); localStorage.setItem("vid", vid); }
+    const os = /iPhone|iPad/.test(ua) ? "iOS" : /Android/.test(ua) ? "Android" : /Windows/.test(ua) ? "Windows" : /Mac/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux" : "Other";
+    const device = (/Mobi|Android|iPhone/.test(ua) ? "Mobile" : "Desktop") + " / " + os;
+    const q = new URLSearchParams(location.search); let ref = ""; try { ref = document.referrer ? new URL(document.referrer).hostname.replace(/^www\./, "") : ""; } catch (e) {}
+    const source = q.get("utm_source") || (q.get("fbclid") ? "facebook" : "") || ref || "direct";
+    const body = { visitor: vid, event, detail: String(detail || "").slice(0, 80), source: source.slice(0, 80), device: device.slice(0, 60), tz: (Intl.DateTimeFormat().resolvedOptions().timeZone || "").slice(0, 60), lang: (navigator.language || "").slice(0, 20) };
+    const hd = { "Content-Type": "application/json", apikey: SITE.supabaseKey, Prefer: "return=minimal" }; if (SITE.supabaseKey.startsWith("eyJ")) hd.Authorization = "Bearer " + SITE.supabaseKey;
+    fetch(SITE.supabaseUrl.replace(/\/$/, "") + "/rest/v1/" + T("visits"), { method: "POST", headers: hd, body: JSON.stringify(body), keepalive: true }).catch(() => {});
+  } catch (e) {}
+}
+
+(async function boot() {
+await loadRemote();
+logEvent("visit", "");
 const $ = id => document.getElementById(id);
 const slug = n => n.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 const digits = s => String(s || "").replace(/\D/g, "");
@@ -416,28 +466,27 @@ function initTawk() {
   if (!TAWK) return;
   const [pid, wid] = TAWK.split("/");
   window.Tawk_API = window.Tawk_API || {};
-  // If the visitor taps before the widget finishes loading, open it as soon as it is ready.
-  Tawk_API.onLoad = () => {
-    if (window.__tawkOpenRequested && typeof Tawk_API.maximize === "function") {
-      if (Tawk_API.showWidget) Tawk_API.showWidget();
-      Tawk_API.maximize();
-      window.__tawkOpenRequested = false;
-    }
-  };
-  const s = document.createElement("script");
-  s.async = true; s.charset = "UTF-8"; s.setAttribute("crossorigin", "*");
-  s.src = "https://embed.tawk.to/" + pid + "/" + (wid || "default");
-  s.onerror = () => toast("Live chat could not load. Please check the Tawk.to widget settings.");
-  document.head.appendChild(s);
+  Tawk_API.onLoad = () => Tawk_API.hideWidget();           // the chat only opens when someone taps "Live chat"
+  Tawk_API.onChatMinimized = () => Tawk_API.hideWidget();
+  const s = document.createElement("script"); s.async = true; s.charset = "UTF-8"; s.setAttribute("crossorigin", "*");
+  s.src = "https://embed.tawk.to/" + pid + "/" + (wid || "default"); document.head.appendChild(s);
 }
+const directChatUrl = () => { const [pid, wid] = TAWK.split("/"); return "https://tawk.to/chat/" + pid + "/" + (wid || "default"); };
 function openChat() {
-  window.__tawkOpenRequested = true;
   if (window.Tawk_API && typeof Tawk_API.maximize === "function") {
-    if (Tawk_API.showWidget) Tawk_API.showWidget();
-    Tawk_API.maximize();
-    window.__tawkOpenRequested = false;
+    try { if (Tawk_API.showWidget) Tawk_API.showWidget(); } catch (e) {}
+    setTimeout(() => { try { Tawk_API.maximize(); } catch (e) {} }, 200);
+    // if the chat window still did not appear, offer the direct chat page
+    setTimeout(() => {
+      let open = true; try { if (Tawk_API.isChatMaximized) open = Tawk_API.isChatMaximized(); } catch (e) {}
+      if (!open) {
+        const t = document.createElement("div"); t.className = "toast"; t.style.pointerEvents = "auto";
+        t.innerHTML = 'Chat not opening? <a href="' + directChatUrl() + '" target="_blank" rel="noopener" style="color:#0a4cc2;text-decoration:underline">Open it here</a>';
+        document.body.appendChild(t); setTimeout(() => t.remove(), 7000);
+      }
+    }, 1800);
   } else {
-    toast("Live chat is loading. Please tap again in a moment.");
+    window.open(directChatUrl(), "_blank", "noopener");     // the chat script is blocked or still loading: open the direct chat page
   }
 }
 const icoSvg = id => '<svg aria-hidden="true"><use href="#i-' + id + '"/></svg>';
@@ -463,31 +512,55 @@ CONTACTS.forEach(c => {
   const n = document.createElement(c.chat ? "button" : "a"); n.className = c.nav; n.innerHTML = icoSvg(c.icon) + "<span></span>"; n.querySelector("span").textContent = c.label;
   if (c.chat) { n.type = "button"; n.onclick = openChat; f.setAttribute("role", "button"); f.tabIndex = 0; f.onclick = openChat; }
   else { for (const el of [f, n]) { el.href = c.href(); if (c.k !== "email") { el.target = "_blank"; el.rel = "noopener noreferrer"; } } }
+  [f, n].forEach(el => el.addEventListener("click", () => logEvent("contact_click", c.k)));
   $("fsoc").appendChild(f); $("nav").appendChild(n);
 });
 $("nav").style.gridTemplateColumns = "repeat(" + Math.max(CONTACTS.length, 1) + ",1fr)";
 
 /* ---- slider ---- */
-const track = $("track"), dots = $("dots");
-OFFERS.forEach((o, i) => {
-  const d = document.createElement("div"); d.className = "slide s" + (i % 3 + 1);
-  const h = document.createElement("h2"); h.textContent = o.title; d.appendChild(h);
-  if (o.text) { const p = document.createElement("p"); p.textContent = o.text; d.appendChild(p); }
-  if (o.chip) { const c = document.createElement("span"); c.className = "chip"; c.textContent = o.chip; d.appendChild(c); }
-  track.appendChild(d);
-});
-const N = track.children.length; let cur = 0, timer;
-for (let i = 0; i < N; i++) { const b = document.createElement("button"); b.setAttribute("aria-label", "Slide " + (i + 1)); b.onclick = () => { go(i); auto(); }; dots.appendChild(b); }
-function go(i) { cur = (i + N) % N; track.style.transform = "translateX(-" + cur * 100 + "%)"; [...dots.children].forEach((d, k) => d.classList.toggle("on", k === cur)); }
+const track = $("track"), dots = $("dots"), slider = track.parentElement;
+let N = 0, cur = 0, timer;
+function buildSlides(list) {
+  track.innerHTML = ""; slider.classList.remove("hasphoto");
+  list.forEach((o, i) => {
+    const d = document.createElement("div"); d.className = "slide s" + (i % 3 + 1);
+    if (o.image) {
+      d.classList.add("photo");
+      const box = document.createElement("div"); box.className = "pbox";
+      const bg = document.createElement("div"); bg.className = "pbg"; bg.style.backgroundImage = 'url("' + o.image + '")';
+      const im = document.createElement("img"); im.className = "pimg"; im.src = o.image; im.alt = o.title || "";
+      box.append(bg, im); d.appendChild(box);
+      if (o.title || o.text || o.chip) {
+        const cp = document.createElement("div"); cp.className = "cap";
+        if (o.title) { const h = document.createElement("h2"); h.textContent = o.title; cp.appendChild(h); }
+        if (o.text) { const p = document.createElement("p"); p.textContent = o.text; cp.appendChild(p); }
+        if (o.chip) { const c = document.createElement("span"); c.className = "chip"; c.textContent = o.chip; cp.appendChild(c); }
+        d.appendChild(cp);
+      }
+      slider.classList.add("hasphoto");
+    } else {
+      const h = document.createElement("h2"); h.textContent = o.title; d.appendChild(h);
+      if (o.text) { const p = document.createElement("p"); p.textContent = o.text; d.appendChild(p); }
+      if (o.chip) { const c = document.createElement("span"); c.className = "chip"; c.textContent = o.chip; d.appendChild(c); }
+    }
+    track.appendChild(d);
+  });
+  N = track.children.length; dots.innerHTML = "";
+  for (let i = 0; i < N; i++) { const b = document.createElement("button"); b.setAttribute("aria-label", "Slide " + (i + 1)); b.onclick = () => { go(i); auto(); }; dots.appendChild(b); }
+  dots.hidden = N < 2; cur = 0; go(0); auto();
+}
+function go(i) { if (!N) return; cur = (i + N) % N; track.style.transform = "translateX(-" + cur * 100 + "%)"; [...dots.children].forEach((d, k) => d.classList.toggle("on", k === cur)); }
 function auto() { clearInterval(timer); if (N > 1) timer = setInterval(() => go(cur + 1), 4500); }
-let sx = null; const sl = track.parentElement;
-sl.addEventListener("touchstart", e => { sx = e.touches[0].clientX; }, { passive: true });
-sl.addEventListener("touchend", e => { if (sx === null) return; const d = e.changedTouches[0].clientX - sx; if (Math.abs(d) > 40) { go(cur + (d < 0 ? 1 : -1)); auto(); } sx = null; });
-go(0); auto();
+let sx = null;
+slider.addEventListener("touchstart", e => { sx = e.touches[0].clientX; }, { passive: true });
+slider.addEventListener("touchend", e => { if (sx === null) return; const d = e.changedTouches[0].clientX - sx; if (Math.abs(d) > 40) { go(cur + (d < 0 ? 1 : -1)); auto(); } sx = null; });
+buildSlides(EARLY || OFFERS);
+if (LATE) LATE.then(l => { if (l) buildSlides(l); });
 
 /* ---- game icons ---- */
 const hue = s => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7);
 function icon(name) {
+  if (GAME_ICONS[name]) { const e2 = document.createElement("span"); e2.className = "ico"; const im2 = new Image(); im2.alt = ""; im2.src = GAME_ICONS[name]; e2.appendChild(im2); return e2; }
   const el = document.createElement("span"); el.className = "ico"; const k = slug(name);
   if (PHOTOS[k]) { const im = new Image(); im.alt = ""; im.src = PHOTOS[k]; el.appendChild(im); }
   else { const h = hue(name); el.style.background = "linear-gradient(135deg,hsl(" + h + " 70% 48%),hsl(" + ((h + 50) % 360) + " 75% 32%))"; el.textContent = name.replace(/[^A-Za-z0-9 ]/g, "").split(" ").map(w => w[0]).join("").slice(0, 2).toUpperCase(); }
@@ -497,6 +570,7 @@ function icon(name) {
 /* ---- contact popup ---- */
 const ov = $("ov"); let lastFocus;
 function openModal(name) {
+  logEvent("game_click", name);
   lastFocus = document.activeElement; $("mt").textContent = name;
   const mi = icon(name); mi.id = "mi"; $("mi").replaceWith(mi);
   const box = $("acts"); box.innerHTML = "";
@@ -504,6 +578,7 @@ function openModal(name) {
     const a = document.createElement(c.chat ? "button" : "a"); a.className = "act " + c.act; a.innerHTML = icoSvg(c.icon) + "<span></span>"; a.querySelector("span").textContent = c.label;
     if (c.chat) { a.type = "button"; a.onclick = () => { closeModal(); openChat(); }; }
     else { a.href = c.href(name); if (c.k !== "email") { a.target = "_blank"; a.rel = "noopener noreferrer"; } }
+    a.addEventListener("click", () => logEvent("contact_click", c.k));
     box.appendChild(a);
   });
   if (!CONTACTS.length) box.textContent = "Contact details are coming soon.";
@@ -533,37 +608,6 @@ function render() {
 }
 q.addEventListener("input", render); $("clr").onclick = () => { q.value = ""; render(); q.focus(); }; render();
 
-// Load the live game list managed from the WINZOO777 admin panel.
-(async function loadAdminGames() {
-  try {
-    const client = window.supabase.createClient(
-      "https://hlyynmioqeevucqxakly.supabase.co",
-      "sb_publishable_ibCx9UFtXNq0iFnjB-G8cg_ZbS7lP1w"
-    );
-    const { data, error } = await client.from("wz_games")
-      .select("name, active").eq("active", true).order("sort").order("id");
-    if (error) throw error;
-    if (!Array.isArray(data)) return;
-    GAMES = data.map(row => row.name).filter(Boolean);
-    pt.innerHTML = "";
-    [...GAMES, ...GAMES].forEach((g, i) => {
-      const b = document.createElement("button");
-      if (i >= GAMES.length) b.tabIndex = -1;
-      b.setAttribute("aria-label", g); b.appendChild(icon(g));
-      const label = document.createElement("span"); label.textContent = g; b.appendChild(label);
-      b.onclick = () => openModal(g); pt.appendChild(b);
-    });
-    $("count1").textContent = GAMES.length + " available";
-    $("ftext").textContent = "Choose from " + GAMES.length + " games. Message us on " + nice + " and our team will help you get started.";
-    [...$("tkin").children].forEach((el, i) => {
-      el.textContent = ["Welcome to " + SITE.name, GAMES.length + " games to choose from", "Contact us on " + nice][i % 3];
-    });
-    render();
-  } catch (err) {
-    console.error("Could not load games from Supabase:", err);
-  }
-})();
-
 /* ---- payment methods ---- */
 if (PAY.length) { renderPayments(); $("pnote").textContent = "Please message us first to confirm which option works best for you before you send any payment."; }
 
@@ -585,6 +629,7 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") { closeModal
 
 initTawk();
 if (TAWK) { $("bigchat").hidden = false; $("bigchat").onclick = openChat; }
+})();
 </script>
 </body>
 </html>
